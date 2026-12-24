@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Latinized to Russian Cyrillic</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #111111;
+      --border: #cccccc;
+      --muted: #666666;
+      --accent: #0055cc;
+      --card: #f9f9f9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      max-width: 760px;
+      margin: 24px auto;
+      padding: 0 16px;
+      line-height: 1.45;
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin: 0 0 14px 0;
+      font-weight: 600;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    input[type="text"], select {
+      font-size: 1rem;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--fg);
+    }
+    input[type="text"] {
+      flex: 1 1 200px;
+    }
+    button {
+      font-size: 0.95rem;
+      padding: 8px 13px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--fg);
+      cursor: pointer;
+    }
+    button:hover {
+      background: #f2f2f2;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    button.primary:hover {
+      opacity: 0.92;
+    }
+    .field-group {
+      margin-bottom: 16px;
+    }
+    .field-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      font-size: 1.15rem;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      resize: vertical;
+      font-family: inherit;
+      line-height: 1.5;
+    }
+    textarea[readonly] {
+      background: var(--card);
+    }
+    .status {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-left: auto;
+    }
+  </style>
+</head>
+<body>
+  <h1>Latinized to Russian Cyrillic</h1>
+
+  <div class="toolbar">
+    <input type="text" id="entryTitle" placeholder="Title (optional)" />
+    <button type="button" id="newBtn">+ New</button>
+    <button type="button" class="primary" id="saveBtn">Save</button>
+    <select id="savedSelect" aria-label="Saved entries">
+      <option value="">Saved (0)</option>
+    </select>
+    <button type="button" id="deleteBtn" title="Delete selected saved entry">Delete</button>
+  </div>
+
+  <div class="field-group">
+    <div class="field-header">
+      <span>Latinized Russian</span>
+      <button type="button" id="clearBtn">Clear</button>
+    </div>
+    <textarea id="latinInput" placeholder="Type Latinized Russian (e.g., inorodnyy, zdravstvuyte, khorosho)..." autofocus></textarea>
+  </div>
+
+  <div class="field-group">
+    <div class="field-header">
+      <span>Russian Cyrillic</span>
+      <button type="button" id="copyBtn">Copy</button>
+    </div>
+    <textarea id="cyrillicOutput" readonly placeholder="Cyrillic output appears here..."></textarea>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "latinized_to_russian_cyrillic_entries_v1";
+    let currentId = null;
+
+    const entryTitle = document.getElementById("entryTitle");
+    const newBtn = document.getElementById("newBtn");
+    const saveBtn = document.getElementById("saveBtn");
+    const savedSelect = document.getElementById("savedSelect");
+    const deleteBtn = document.getElementById("deleteBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const copyBtn = document.getElementById("copyBtn");
+    const latinInput = document.getElementById("latinInput");
+    const cyrillicOutput = document.getElementById("cyrillicOutput");
+
+    function matchCase(source, target) {
+      if (source === source.toUpperCase() && source !== source.toLowerCase()) {
+        return target.toUpperCase();
+      }
+      if (source[0] === source[0].toUpperCase() && source[0] !== source[0].toLowerCase()) {
+        return target[0].toUpperCase() + target.slice(1).toLowerCase();
+      }
+      return target.toLowerCase();
+    }
+
+    function latinToCyrillic(text) {
+      // Multi-character rules ordered longest-first
+      const rules = [
+        [/shch/gi, "щ"],
+        [/sch/gi, "щ"],
+        [/yo/gi, "ё"],
+        [/jo/gi, "ё"],
+        [/zh/gi, "ж"],
+        [/kh/gi, "х"],
+        [/ts/gi, "ц"],
+        [/ch/gi, "ч"],
+        [/sh/gi, "ш"],
+        [/yu/gi, "ю"],
+        [/ju/gi, "ю"],
+        [/ya/gi, "я"],
+        [/ja/gi, "я"],
+        [/ye/gi, "е"],
+        [/je/gi, "е"],
+        [/yy/gi, "ый"],
+        [/iy/gi, "ий"],
+        [/''/g, "ъ"],
+        [/'/g, "ь"]
+      ];
+
+      let result = text;
+      for (const [pattern, replacement] of rules) {
+        result = result.replace(pattern, (m) => matchCase(m, replacement));
+      }
+
+      // Single-character mapping
+      const singleMap = {
+        a: "а", b: "б", v: "в", w: "в", g: "г", d: "д",
+        e: "е", z: "з", i: "и", y: "ы", j: "й", k: "к",
+        l: "л", m: "м", n: "н", o: "о", p: "п", r: "р",
+        s: "с", t: "т", u: "у", f: "ф", h: "х", c: "ц",
+        q: "к", x: "кс", "’": "ь", "ʺ": "ъ", "ʹ": "ь"
+      };
+
+      // Word-initial 'e' after whitespace/punctuation -> 'э' (unless 'ye' was already handled)
+      result = result.replace(/(^|[^а-яёА-ЯЁa-zA-Z])([eE])/g, (m, prefix, letter) => {
+        return prefix + (letter === "E" ? "Э" : "э");
+      });
+
+      result = result.replace(/[a-zA-Z’ʺʹ]/g, (ch) => {
+        const lower = ch.toLowerCase();
+        if (!singleMap[lower]) return ch;
+        return matchCase(ch, singleMap[lower]);
+      });
+
+      return result;
+    }
+
+    function updateOutput() {
+      cyrillicOutput.value = latinToCyrillic(latinInput.value);
+    }
+
+    function loadEntries() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch {
+        return [];
+      }
+    }
+
+    function persistEntries(entries) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    }
+
+    function renderSavedDropdown() {
+      const entries = loadEntries();
+      savedSelect.innerHTML = `<option value="">Saved (${entries.length})</option>`;
+      entries.forEach((item) => {
+        const opt = document.createElement("option");
+        opt.value = item.id;
+        opt.textContent = item.title || item.latin.slice(0, 28) || "Untitled";
+        if (item.id === currentId) opt.selected = true;
+        savedSelect.appendChild(opt);
+      });
+      saveBtn.textContent = currentId ? "Update" : "Save";
+    }
+
+    latinInput.addEventListener("input", updateOutput);
+
+    newBtn.addEventListener("click", () => {
+      currentId = null;
+      entryTitle.value = "";
+      latinInput.value = "";
+      updateOutput();
+      renderSavedDropdown();
+      latinInput.focus();
+    });
+
+    saveBtn.addEventListener("click", () => {
+      const latin = latinInput.value.trim();
+      if (!latin) return;
+      const entries = loadEntries();
+      const title = entryTitle.value.trim() || latin.slice(0, 28);
+
+      if (currentId) {
+        const idx = entries.findIndex((e) => e.id === currentId);
+        if (idx !== -1) {
+          entries[idx] = { ...entries[idx], title, latin, updatedAt: Date.now() };
+        }
+      } else {
+        currentId = String(Date.now());
+        entries.unshift({ id: currentId, title, latin, updatedAt: Date.now() });
+      }
+      persistEntries(entries);
+      renderSavedDropdown();
+    });
+
+    savedSelect.addEventListener("change", () => {
+      const id = savedSelect.value;
+      if (!id) {
+        currentId = null;
+        renderSavedDropdown();
+        return;
+      }
+      const entry = loadEntries().find((e) => e.id === id);
+      if (entry) {
+        currentId = entry.id;
+        entryTitle.value = entry.title;
+        latinInput.value = entry.latin;
+        updateOutput();
+        renderSavedDropdown();
+      }
+    });
+
+    deleteBtn.addEventListener("click", () => {
+      if (!currentId) return;
+      const entries = loadEntries().filter((e) => e.id !== currentId);
+      persistEntries(entries);
+      currentId = null;
+      entryTitle.value = "";
+      latinInput.value = "";
+      updateOutput();
+      renderSavedDropdown();
+    });
+
+    clearBtn.addEventListener("click", () => {
+      latinInput.value = "";
+      updateOutput();
+      latinInput.focus();
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      if (!cyrillicOutput.value) return;
+      await navigator.clipboard.writeText(cyrillicOutput.value);
+      const orig = copyBtn.textContent;
+      copyBtn.textContent = "Copied";
+      setTimeout(() => (copyBtn.textContent = orig), 1200);
+    });
+
+    renderSavedDropdown();
+  </script>
+</body>
+</html>
