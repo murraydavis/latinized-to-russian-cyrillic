@@ -47,7 +47,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
     }
-    .api-bar.hidden {
+    .api-bar.hidden, .hidden {
       display: none;
     }
     input[type="text"], input[type="password"], select {
@@ -124,6 +124,50 @@
       font-size: 0.85rem;
       color: var(--muted);
     }
+    .parse-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #ffffff;
+      overflow-x: auto;
+    }
+    table.parse-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.95rem;
+      background: #ffffff;
+    }
+    table.parse-table th,
+    table.parse-table td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+      background: #ffffff;
+    }
+    table.parse-table tr:last-child td {
+      border-bottom: none;
+    }
+    table.parse-table th {
+      font-weight: 600;
+      color: var(--fg);
+      border-bottom: 2px solid var(--border);
+    }
+    .word-main {
+      font-size: 1.1rem;
+      font-weight: 600;
+      display: block;
+    }
+    .word-phon {
+      font-size: 0.88rem;
+      color: var(--muted);
+      display: block;
+      margin-top: 2px;
+    }
+    .parse-placeholder {
+      padding: 12px;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
   </style>
 </head>
 <body>
@@ -160,7 +204,7 @@
     <div class="field-header">
       <span id="convertedLabel">Russian Cyrillic</span>
       <div class="btn-row">
-        <button type="button" class="primary" id="translateBtn">Translate</button>
+        <button type="button" class="primary" id="translateBtn">Translate &amp; Parse</button>
         <button type="button" id="copyBtn">Copy</button>
       </div>
     </div>
@@ -183,10 +227,21 @@
     <textarea id="englishOutput" readonly placeholder="English translation appears here..."></textarea>
   </div>
 
+  <div class="field-group" id="parseGroup">
+    <div class="field-header">
+      <span>Word-by-Word Parsing (Russian Grammar)</span>
+      <button type="button" id="copyParseBtn">Copy Table</button>
+    </div>
+    <div class="parse-box" id="parseContainer">
+      <div class="parse-placeholder">Morphological breakdown appears here for words and sentences...</div>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = "latinized_to_russian_cyrillic_entries_v1";
     const API_KEY_STORAGE = "gemini_api_key_local_v1";
     let currentId = null;
+    let currentParsing = [];
     let autoTranslateTimer = null;
 
     const apiBar = document.getElementById("apiBar");
@@ -209,11 +264,13 @@
     const copyBtn = document.getElementById("copyBtn");
     const copyPhoneticBtn = document.getElementById("copyPhoneticBtn");
     const copyTransBtn = document.getElementById("copyTransBtn");
+    const copyParseBtn = document.getElementById("copyParseBtn");
 
     const latinInput = document.getElementById("latinInput");
     const cyrillicOutput = document.getElementById("cyrillicOutput");
     const phoneticOutput = document.getElementById("phoneticOutput");
     const englishOutput = document.getElementById("englishOutput");
+    const parseContainer = document.getElementById("parseContainer");
 
     function initApiKey() {
       const savedKey = localStorage.getItem(API_KEY_STORAGE) || "";
@@ -352,6 +409,46 @@
       }
     }
 
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderParsingTable(items) {
+      currentParsing = Array.isArray(items) ? items : [];
+      if (!currentParsing.length) {
+        parseContainer.innerHTML = `<div class="parse-placeholder">Morphological breakdown appears here for words and sentences...</div>`;
+        return;
+      }
+
+      const rows = currentParsing.map((item) => `
+        <tr>
+          <td>
+            <span class="word-main">${escapeHtml(item.word)}</span>
+            <span class="word-phon">${escapeHtml(item.phonetic)}</span>
+          </td>
+          <td>${escapeHtml(item.lemma)}</td>
+          <td>${escapeHtml(item.analysis)}</td>
+        </tr>
+      `).join("");
+
+      parseContainer.innerHTML = `
+        <table class="parse-table">
+          <thead>
+            <tr>
+              <th>Word &amp; Phonetics</th>
+              <th>Lemma &amp; Class</th>
+              <th>Morphology &amp; Meaning</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
     async function fetchGeminiWithRetry(endpoint, payload, maxRetries = 2) {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         const response = await fetch(endpoint, {
@@ -378,6 +475,8 @@
 
       const cyrillicMode = isCyrillicInput(raw);
       const plainRussian = cyrillicMode ? raw.replace(/\u0301/g, "") : latinToCyrillic(raw);
+      const wordCount = plainRussian.split(/\s+/).filter(Boolean).length;
+      const shouldParse = wordCount <= 35;
 
       const apiKey = (apiKeyInput.value.trim() || localStorage.getItem(API_KEY_STORAGE) || "").trim();
       if (!apiKey) {
@@ -389,24 +488,29 @@
       }
 
       translateBtn.disabled = true;
-      translateBtn.textContent = "Translating...";
+      translateBtn.textContent = "Analyzing...";
 
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
         const data = await fetchGeminiWithRetry(endpoint, {
           contents: [{
             parts: [{
-              text: `Return valid JSON with three string keys: "stressed", "phonetic", and "english".
+              text: `Return valid JSON with four keys: "stressed", "phonetic", "english", and "parsing".
 - "stressed": Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
-- "phonetic": English phonetic pronunciation guide of the Russian text using " | " between words, hyphens between syllables, and ALL-CAPS for the stressed syllable of each multisyllabic word (for example: "se-GOD-nya | OOT-rom | ya | pil | KREP-kiy | KO-fe | ee | chee-TAL | KNEE-goo | na | ROOS-skom | ya-zy-KE"). Reflect standard Russian vowel reduction and pronunciation (e.g., сегодня -> se-GOD-nya).
+- "phonetic": English phonetic pronunciation guide of the Russian text using " | " between words, hyphens between syllables, and ALL-CAPS for the stressed syllable of each multisyllabic word (for example: "se-GOD-nya | OOT-rom | ya | pil | KREP-kiy | KO-fe | ee | chee-TAL | KNEE-goo | na | ROOS-skom | ya-zy-KE"). Reflect standard Russian vowel reduction and pronunciation.
 - "english": Complete, natural English translation without truncating any part of the sentence or paragraph (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).
+- "parsing": ${shouldParse ? `An array of objects, one per word in the Russian sentence in order. Each object must have:
+  * "word": The exact Russian word from the sentence with its stress mark (e.g., "чита́л", "кни́гу").
+  * "phonetic": English phonetic pronunciation of that word with ALL-CAPS stressed syllable (e.g., "chee-TAL", "KNEE-goo").
+  * "lemma": Dictionary headword with stress mark, part of speech, and Russian morphological class (for nouns: gender + 1st/2nd/3rd declension, e.g., "кни́га — Noun (Fem., 1st Decl.)"; for verbs: aspect + 1st/2nd conjugation class, e.g., "чита́ть — Verb (Impf., 1st Conj.)"; for adjectives/pronouns/prepositions: class and governed case if applicable).
+  * "analysis": Full morphological parsing (case, number, gender; or tense, aspect, gender/number/person, mood) followed by at least 2–3 distinct English meanings.` : `An empty array [] because the input exceeds 35 words.`}
 
 Input:
 ${plainRussian}`
             }]
           }],
           generationConfig: {
-            maxOutputTokens: 1024,
+            maxOutputTokens: 2048,
             temperature: 0.2,
             responseMimeType: "application/json"
           }
@@ -419,11 +523,12 @@ ${plainRussian}`
         }
         phoneticOutput.value = (parsed.phonetic || "").trim();
         englishOutput.value = (parsed.english || "").trim() || "(No translation returned)";
+        renderParsingTable(parsed.parsing || []);
       } catch (err) {
         englishOutput.value = `Error: ${err.message}`;
       } finally {
         translateBtn.disabled = false;
-        translateBtn.textContent = "Translate";
+        translateBtn.textContent = "Translate & Parse";
       }
     }
 
@@ -458,6 +563,7 @@ ${plainRussian}`
       if (!latinInput.value.trim()) {
         phoneticOutput.value = "";
         englishOutput.value = "";
+        renderParsingTable([]);
         return;
       }
       autoTranslateTimer = setTimeout(() => {
@@ -477,6 +583,7 @@ ${plainRussian}`
       latinInput.value = "";
       phoneticOutput.value = "";
       englishOutput.value = "";
+      renderParsingTable([]);
       updateOutput();
       renderSavedDropdown();
       latinInput.focus();
@@ -494,11 +601,11 @@ ${plainRussian}`
       if (currentId) {
         const idx = entries.findIndex((e) => e.id === currentId);
         if (idx !== -1) {
-          entries[idx] = { ...entries[idx], title, latin, cyrillic, phonetic, english, updatedAt: Date.now() };
+          entries[idx] = { ...entries[idx], title, latin, cyrillic, phonetic, english, parsing: currentParsing, updatedAt: Date.now() };
         }
       } else {
         currentId = String(Date.now());
-        entries.unshift({ id: currentId, title, latin, cyrillic, phonetic, english, updatedAt: Date.now() });
+        entries.unshift({ id: currentId, title, latin, cyrillic, phonetic, english, parsing: currentParsing, updatedAt: Date.now() });
       }
       persistEntries(entries);
       renderSavedDropdown();
@@ -521,8 +628,9 @@ ${plainRussian}`
         if (entry.cyrillic) cyrillicOutput.value = entry.cyrillic;
         phoneticOutput.value = entry.phonetic || "";
         englishOutput.value = entry.english || "";
+        renderParsingTable(entry.parsing || []);
         renderSavedDropdown();
-        if (!entry.cyrillic || !entry.phonetic || !entry.english) {
+        if (!entry.cyrillic || !entry.phonetic || !entry.english || !entry.parsing?.length) {
           translateRussian();
         }
       }
@@ -538,6 +646,7 @@ ${plainRussian}`
       latinInput.value = "";
       phoneticOutput.value = "";
       englishOutput.value = "";
+      renderParsingTable([]);
       updateOutput();
       renderSavedDropdown();
     });
@@ -547,6 +656,7 @@ ${plainRussian}`
       latinInput.value = "";
       phoneticOutput.value = "";
       englishOutput.value = "";
+      renderParsingTable([]);
       updateOutput();
       latinInput.focus();
     });
@@ -562,6 +672,18 @@ ${plainRussian}`
     copyBtn.addEventListener("click", () => copyText(cyrillicOutput, copyBtn));
     copyPhoneticBtn.addEventListener("click", () => copyText(phoneticOutput, copyPhoneticBtn));
     copyTransBtn.addEventListener("click", () => copyText(englishOutput, copyTransBtn));
+
+    copyParseBtn.addEventListener("click", async () => {
+      if (!currentParsing.length) return;
+      const lines = [
+        "Word & Phonetics\tLemma & Class\tMorphology & Meaning",
+        ...currentParsing.map((r) => `${r.word} (${r.phonetic})\t${r.lemma}\t${r.analysis}`)
+      ];
+      await navigator.clipboard.writeText(lines.join("\n"));
+      const orig = copyParseBtn.textContent;
+      copyParseBtn.textContent = "Copied";
+      setTimeout(() => (copyParseBtn.textContent = orig), 1200);
+    });
 
     initApiKey();
     renderSavedDropdown();
