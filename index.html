@@ -147,6 +147,12 @@
     table.parse-table tr:last-child td {
       border-bottom: none;
     }
+    table.parse-table tr.sentence-spacer td {
+      height: 22px;
+      padding: 0;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+    }
     table.parse-table th {
       font-weight: 600;
       color: var(--fg);
@@ -417,6 +423,42 @@
         .replace(/"/g, "&quot;");
     }
 
+    function normalizeParsingWithSentences(items, sourceText) {
+      const list = Array.isArray(items) ? items : [];
+      if (!list.length) return [];
+
+      // If Gemini already returned explicit sentence numbers with more than 1 group, keep them
+      const distinct = new Set(list.map((i) => i.sentence).filter((s) => s !== undefined && s !== null));
+      if (distinct.size > 1) {
+        return list.map((item, idx) => ({ ...item, _sent: item.sentence ?? 1, _idx: idx }));
+      }
+
+      // Fallback: align words against sentence boundaries (., !, ?, …, or blank lines) in sourceText
+      const sentences = String(sourceText || "")
+        .split(/(?<=[.!?…]+)\s+|\n+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      if (sentences.length <= 1) {
+        return list.map((item, idx) => ({ ...item, _sent: 1, _idx: idx }));
+      }
+
+      const sentenceWordCounts = sentences.map((s) =>
+        s.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean).length
+      );
+
+      let sentIdx = 0;
+      let countInSent = 0;
+      return list.map((item, idx) => {
+        while (sentIdx < sentenceWordCounts.length - 1 && countInSent >= sentenceWordCounts[sentIdx]) {
+          sentIdx++;
+          countInSent = 0;
+        }
+        countInSent++;
+        return { ...item, _sent: sentIdx + 1, _idx: idx };
+      });
+    }
+
     function renderParsingTable(items) {
       currentParsing = Array.isArray(items) ? items : [];
       if (!currentParsing.length) {
@@ -424,16 +466,24 @@
         return;
       }
 
-      const rows = currentParsing.map((item) => `
-        <tr>
-          <td>
-            <span class="word-main">${escapeHtml(item.word)}</span>
-            <span class="word-phon">${escapeHtml(item.phonetic)}</span>
-          </td>
-          <td>${escapeHtml(item.lemma)}</td>
-          <td>${escapeHtml(item.analysis)}</td>
-        </tr>
-      `).join("");
+      const normalized = normalizeParsingWithSentences(currentParsing, latinInput.value);
+      const rows = [];
+
+      normalized.forEach((item, i) => {
+        if (i > 0 && item._sent !== normalized[i - 1]._sent) {
+          rows.push(`<tr class="sentence-spacer" aria-hidden="true"><td colspan="3">&nbsp;</td></tr>`);
+        }
+        rows.push(`
+          <tr>
+            <td>
+              <span class="word-main">${escapeHtml(item.word)}</span>
+              <span class="word-phon">${escapeHtml(item.phonetic)}</span>
+            </td>
+            <td>${escapeHtml(item.lemma)}</td>
+            <td>${escapeHtml(item.analysis)}</td>
+          </tr>
+        `);
+      });
 
       parseContainer.innerHTML = `
         <table class="parse-table">
@@ -444,7 +494,7 @@
               <th>Morphology &amp; Meaning</th>
             </tr>
           </thead>
-          <tbody>${rows}</tbody>
+          <tbody>${rows.join("")}</tbody>
         </table>
       `;
     }
@@ -496,10 +546,11 @@
           contents: [{
             parts: [{
               text: `Return valid JSON with four keys: "stressed", "phonetic", "english", and "parsing".
-- "stressed": Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
+- "stressed": Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё). Preserve sentence breaks.
 - "phonetic": English phonetic pronunciation guide of the Russian text using " | " between words, hyphens between syllables, and ALL-CAPS for the stressed syllable of each multisyllabic word (for example: "se-GOD-nya | OOT-rom | ya | pil | KREP-kiy | KO-fe | ee | chee-TAL | KNEE-goo | na | ROOS-skom | ya-zy-KE"). Reflect standard Russian vowel reduction and pronunciation.
 - "english": Complete, natural English translation without truncating any part of the sentence or paragraph (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).
-- "parsing": ${shouldParse ? `An array of objects, one per word in the Russian sentence in order. Each object must have:
+- "parsing": ${shouldParse ? `An array of objects, one per word in the Russian text in order. Each object must have:
+  * "sentence": 1-based integer indicating which sentence the word belongs to (1 for the first sentence, 2 for the second sentence, etc.).
   * "word": The exact Russian word from the sentence with its stress mark (e.g., "чита́л", "кни́гу").
   * "phonetic": English phonetic pronunciation of that word with ALL-CAPS stressed syllable (e.g., "chee-TAL", "KNEE-goo").
   * "lemma": Dictionary headword with stress mark, part of speech, and Russian morphological class (for nouns: gender + 1st/2nd/3rd declension, e.g., "кни́га — Noun (Fem., 1st Decl.)"; for verbs: aspect + 1st/2nd conjugation class, e.g., "чита́ть — Verb (Impf., 1st Conj.)"; for adjectives/pronouns/prepositions: class and governed case if applicable).
@@ -675,10 +726,14 @@ ${plainRussian}`
 
     copyParseBtn.addEventListener("click", async () => {
       if (!currentParsing.length) return;
-      const lines = [
-        "Word & Phonetics\tLemma & Class\tMorphology & Meaning",
-        ...currentParsing.map((r) => `${r.word} (${r.phonetic})\t${r.lemma}\t${r.analysis}`)
-      ];
+      const normalized = normalizeParsingWithSentences(currentParsing, latinInput.value);
+      const lines = ["Word & Phonetics\tLemma & Class\tMorphology & Meaning"];
+      normalized.forEach((r, i) => {
+        if (i > 0 && r._sent !== normalized[i - 1]._sent) {
+          lines.push("");
+        }
+        lines.push(`${r.word} (${r.phonetic})\t${r.lemma}\t${r.analysis}`);
+      });
       await navigator.clipboard.writeText(lines.join("\n"));
       const orig = copyParseBtn.textContent;
       copyParseBtn.textContent = "Copied";
