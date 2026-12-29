@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Latinized to Russian Cyrillic</title>
+  <title>Latinized ⇄ Russian Cyrillic</title>
   <style>
     :root {
       --bg: #ffffff;
@@ -128,7 +128,7 @@
 </head>
 <body>
   <div class="header-row">
-    <h1>Latinized to Russian Cyrillic</h1>
+    <h1>Latinized ⇄ Russian Cyrillic</h1>
     <button type="button" class="subtle" id="toggleKeyBtn">API Key</button>
   </div>
 
@@ -150,21 +150,21 @@
 
   <div class="field-group">
     <div class="field-header">
-      <span>Latinized Russian</span>
+      <span id="inputLabel">Input (Latinized Russian or Russian Cyrillic)</span>
       <button type="button" id="clearBtn">Clear</button>
     </div>
-    <textarea id="latinInput" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="Type Latinized Russian (e.g., inorodnyy, zdravstvuyte, khorosho)..." autofocus></textarea>
+    <textarea id="latinInput" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="Type Latinized Russian (e.g., Segodnya utrom...) OR paste/type Russian Cyrillic (e.g., Сегодня утром...)..." autofocus></textarea>
   </div>
 
   <div class="field-group">
     <div class="field-header">
-      <span>Russian Cyrillic</span>
+      <span id="convertedLabel">Russian Cyrillic</span>
       <div class="btn-row">
         <button type="button" class="primary" id="translateBtn">Translate</button>
         <button type="button" id="copyBtn">Copy</button>
       </div>
     </div>
-    <textarea id="cyrillicOutput" readonly placeholder="Cyrillic output appears here..."></textarea>
+    <textarea id="cyrillicOutput" readonly placeholder="Converted output appears here..."></textarea>
   </div>
 
   <div class="field-group">
@@ -200,6 +200,9 @@
     const saveBtn = document.getElementById("saveBtn");
     const savedSelect = document.getElementById("savedSelect");
     const deleteBtn = document.getElementById("deleteBtn");
+
+    const inputLabel = document.getElementById("inputLabel");
+    const convertedLabel = document.getElementById("convertedLabel");
 
     const clearBtn = document.getElementById("clearBtn");
     const translateBtn = document.getElementById("translateBtn");
@@ -245,6 +248,10 @@
         toggleKeyBtn.textContent = "Hide Key";
       }
     });
+
+    function isCyrillicInput(text) {
+      return /[а-яёА-ЯЁ]/.test(text);
+    }
 
     function matchCase(source, target) {
       if (source === source.toUpperCase() && source !== source.toLowerCase()) {
@@ -305,13 +312,52 @@
       return result;
     }
 
+    function cyrillicToLatin(text) {
+      const clean = text.replace(/\u0301/g, "");
+      const cyrMap = {
+        "а": "a",  "б": "b",  "в": "v",  "г": "g",  "д": "d",
+        "е": "e",  "ё": "yo", "ж": "zh", "з": "z",  "и": "i",
+        "й": "y",  "к": "k",  "л": "l",  "м": "m",  "н": "n",
+        "о": "o",  "п": "p",  "р": "r",  "с": "s",  "т": "t",
+        "у": "u",  "ф": "f",  "х": "kh", "ц": "ts", "ч": "ch",
+        "ш": "sh", "щ": "shch", "ъ": "''", "ы": "y", "ь": "'",
+        "э": "e",  "ю": "yu", "я": "ya"
+      };
+
+      return clean.replace(/[а-яёА-ЯЁ]/g, (ch) => {
+        const lower = ch.toLowerCase();
+        const mapped = cyrMap[lower];
+        if (!mapped) return ch;
+        return matchCase(ch, mapped);
+      });
+    }
+
     function updateOutput() {
-      cyrillicOutput.value = latinToCyrillic(latinInput.value);
+      const raw = latinInput.value;
+      if (!raw.trim()) {
+        inputLabel.textContent = "Input (Latinized Russian or Russian Cyrillic)";
+        convertedLabel.textContent = "Russian Cyrillic";
+        cyrillicOutput.value = "";
+        return;
+      }
+
+      if (isCyrillicInput(raw)) {
+        inputLabel.textContent = "Input: Russian Cyrillic";
+        convertedLabel.textContent = "Latinized Russian";
+        cyrillicOutput.value = cyrillicToLatin(raw);
+      } else {
+        inputLabel.textContent = "Input: Latinized Russian";
+        convertedLabel.textContent = "Russian Cyrillic";
+        cyrillicOutput.value = latinToCyrillic(raw);
+      }
     }
 
     async function translateRussian() {
-      const plainRussian = latinToCyrillic(latinInput.value).trim();
-      if (!plainRussian) return;
+      const raw = latinInput.value.trim();
+      if (!raw) return;
+
+      const cyrillicMode = isCyrillicInput(raw);
+      const plainRussian = cyrillicMode ? raw.replace(/\u0301/g, "") : latinToCyrillic(raw);
 
       const apiKey = (apiKeyInput.value.trim() || localStorage.getItem(API_KEY_STORAGE) || "").trim();
       if (!apiKey) {
@@ -355,9 +401,9 @@ ${plainRussian}`
           throw new Error(data.error?.message || `HTTP ${response.status}`);
         }
 
-        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-        const parsed = JSON.parse(raw);
-        if (parsed.stressed) {
+        const rawResp = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+        const parsed = JSON.parse(rawResp);
+        if (!cyrillicMode && parsed.stressed) {
           cyrillicOutput.value = parsed.stressed.trim();
         }
         phoneticOutput.value = (parsed.phonetic || "").trim();
@@ -460,7 +506,8 @@ ${plainRussian}`
         currentId = entry.id;
         entryTitle.value = entry.title;
         latinInput.value = entry.latin;
-        cyrillicOutput.value = entry.cyrillic || latinToCyrillic(entry.latin);
+        updateOutput();
+        if (entry.cyrillic) cyrillicOutput.value = entry.cyrillic;
         phoneticOutput.value = entry.phonetic || "";
         englishOutput.value = entry.english || "";
         renderSavedDropdown();
