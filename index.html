@@ -42,10 +42,18 @@
       margin-bottom: 14px;
     }
     .api-bar {
-      padding: 10px;
+      padding: 12px;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 8px;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .api-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
     }
     .api-bar.hidden, .hidden {
       display: none;
@@ -179,13 +187,24 @@
 <body>
   <div class="header-row">
     <h1>Latinized ⇄ Russian Cyrillic</h1>
-    <button type="button" class="subtle" id="toggleKeyBtn">API Key</button>
+    <div class="btn-row">
+      <button type="button" class="subtle hidden" id="syncBtn">Sync</button>
+      <button type="button" class="subtle" id="toggleKeyBtn">Setup</button>
+    </div>
   </div>
 
   <div class="api-bar hidden" id="apiBar">
-    <input type="password" id="apiKeyInput" placeholder="Gemini API Key (saved only on this device)" autocomplete="off" />
-    <button type="button" id="saveKeyBtn">Save Key</button>
-    <span class="key-status" id="keyStatus"></span>
+    <div class="api-row">
+      <input type="password" id="apiKeyInput" placeholder="Gemini API Key (saved only on this device)" autocomplete="off" />
+      <button type="button" id="saveKeyBtn">Save Key</button>
+      <span class="key-status" id="keyStatus"></span>
+    </div>
+    <div class="api-row">
+      <input type="text" id="syncUrlInput" placeholder="Google Apps Script Sync URL (optional)" autocomplete="off" />
+      <input type="password" id="syncTokenInput" placeholder="Sync Passphrase" autocomplete="off" />
+      <button type="button" id="saveSyncBtn">Save &amp; Sync</button>
+      <span class="key-status" id="syncStatus"></span>
+    </div>
   </div>
 
   <div class="toolbar">
@@ -246,15 +265,22 @@
   <script>
     const STORAGE_KEY = "latinized_to_russian_cyrillic_entries_v1";
     const API_KEY_STORAGE = "gemini_api_key_local_v1";
+    const SYNC_URL_STORAGE = "language_sync_url_v1";
+    const SYNC_TOKEN_STORAGE = "language_sync_token_v1";
     let currentId = null;
     let currentParsing = [];
     let autoTranslateTimer = null;
 
     const apiBar = document.getElementById("apiBar");
     const toggleKeyBtn = document.getElementById("toggleKeyBtn");
+    const syncBtn = document.getElementById("syncBtn");
     const apiKeyInput = document.getElementById("apiKeyInput");
     const saveKeyBtn = document.getElementById("saveKeyBtn");
     const keyStatus = document.getElementById("keyStatus");
+    const syncUrlInput = document.getElementById("syncUrlInput");
+    const syncTokenInput = document.getElementById("syncTokenInput");
+    const saveSyncBtn = document.getElementById("saveSyncBtn");
+    const syncStatus = document.getElementById("syncStatus");
 
     const entryTitle = document.getElementById("entryTitle");
     const newBtn = document.getElementById("newBtn");
@@ -278,39 +304,110 @@
     const englishOutput = document.getElementById("englishOutput");
     const parseContainer = document.getElementById("parseContainer");
 
-    function initApiKey() {
+    function updateHeaderButtons() {
+      const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
+      const hasSync = Boolean(localStorage.getItem(SYNC_URL_STORAGE) && localStorage.getItem(SYNC_TOKEN_STORAGE));
+      syncBtn.classList.toggle("hidden", !hasSync);
+      const isHidden = apiBar.classList.contains("hidden");
+      toggleKeyBtn.textContent = isHidden
+        ? (hasKey ? (hasSync ? "Key & Sync ✓" : "Key ✓ / Sync") : "Setup")
+        : "Hide Setup";
+    }
+
+    function initSettings() {
       const savedKey = localStorage.getItem(API_KEY_STORAGE) || "";
+      const savedSyncUrl = localStorage.getItem(SYNC_URL_STORAGE) || "";
+      const savedSyncToken = localStorage.getItem(SYNC_TOKEN_STORAGE) || "";
+
       apiKeyInput.value = savedKey;
+      syncUrlInput.value = savedSyncUrl;
+      syncTokenInput.value = savedSyncToken;
+
+      keyStatus.textContent = savedKey ? "Key saved" : "No key";
+      syncStatus.textContent = savedSyncUrl && savedSyncToken ? "Sync ready" : "Not configured";
+
       if (savedKey) {
-        keyStatus.textContent = "Key saved locally";
         apiBar.classList.add("hidden");
-        toggleKeyBtn.textContent = "API Key ✓";
       } else {
-        keyStatus.textContent = "No key saved";
         apiBar.classList.remove("hidden");
-        toggleKeyBtn.textContent = "Hide Key";
       }
+      updateHeaderButtons();
     }
 
     toggleKeyBtn.addEventListener("click", () => {
-      const isHidden = apiBar.classList.toggle("hidden");
-      const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
-      toggleKeyBtn.textContent = isHidden ? (hasKey ? "API Key ✓" : "API Key") : "Hide Key";
+      apiBar.classList.toggle("hidden");
+      updateHeaderButtons();
     });
 
     saveKeyBtn.addEventListener("click", () => {
       const val = apiKeyInput.value.trim();
       if (val) {
         localStorage.setItem(API_KEY_STORAGE, val);
-        keyStatus.textContent = "Key saved locally";
-        apiBar.classList.add("hidden");
-        toggleKeyBtn.textContent = "API Key ✓";
+        keyStatus.textContent = "Key saved";
       } else {
         localStorage.removeItem(API_KEY_STORAGE);
         keyStatus.textContent = "Key cleared";
-        toggleKeyBtn.textContent = "Hide Key";
+      }
+      updateHeaderButtons();
+    });
+
+    saveSyncBtn.addEventListener("click", () => {
+      const u = syncUrlInput.value.trim();
+      const t = syncTokenInput.value.trim();
+      if (u && t) {
+        localStorage.setItem(SYNC_URL_STORAGE, u);
+        localStorage.setItem(SYNC_TOKEN_STORAGE, t);
+        syncStatus.textContent = "Syncing...";
+        updateHeaderButtons();
+        syncWithCloud("sync", loadEntries(), null, false);
+      } else {
+        localStorage.removeItem(SYNC_URL_STORAGE);
+        localStorage.removeItem(SYNC_TOKEN_STORAGE);
+        syncStatus.textContent = "Sync cleared";
+        updateHeaderButtons();
       }
     });
+
+    syncBtn.addEventListener("click", () => {
+      syncWithCloud("sync", loadEntries(), null, false);
+    });
+
+    async function syncWithCloud(action = "sync", localList = loadEntries(), deleteId = null, silent = false) {
+      const url = (localStorage.getItem(SYNC_URL_STORAGE) || "").trim();
+      const token = (localStorage.getItem(SYNC_TOKEN_STORAGE) || "").trim();
+      if (!url || !token) return;
+
+      syncBtn.disabled = true;
+      syncBtn.textContent = "Syncing...";
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            token,
+            app: "russian",
+            action,
+            entries: localList,
+            id: deleteId
+          })
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          syncStatus.textContent = data.error || "Sync error";
+          return;
+        }
+        if (Array.isArray(data.entries)) {
+          persistEntries(data.entries);
+          renderSavedDropdown();
+          syncStatus.textContent = `Synced (${data.entries.length})`;
+        }
+      } catch (err) {
+        if (!silent) syncStatus.textContent = "Sync failed";
+      } finally {
+        syncBtn.disabled = false;
+        syncBtn.textContent = "Sync";
+      }
+    }
 
     function isCyrillicInput(text) {
       return /[а-яёА-ЯЁ]/.test(text);
@@ -354,7 +451,6 @@
         result = result.replace(pattern, (m) => matchCase(m, replacement));
       }
 
-      // Post-vocalic 'y' becomes й (e.g., domoy -> домой, chay -> чай, novyy -> новый)
       result = result.replace(/([аеёиоуыэюяАЕЁИОУЫЭЮЯaeiouAEIOU])([yY])/g, (m, vowel, yChar) => {
         return vowel + (yChar === "Y" ? "Й" : "й");
       });
@@ -434,7 +530,6 @@
       try {
         return JSON.parse(cleaned);
       } catch {
-        // Fix invalid JSON single-quote escapes (\') that LLMs occasionally emit
         const repaired = cleaned.replace(/\\'/g, "'");
         return JSON.parse(repaired);
       }
@@ -547,7 +642,7 @@
       if (!apiKey) {
         englishOutput.value = "Please enter and save your Gemini API key above first.";
         apiBar.classList.remove("hidden");
-        toggleKeyBtn.textContent = "Hide Key";
+        updateHeaderButtons();
         apiKeyInput.focus();
         return;
       }
@@ -663,18 +758,20 @@ ${plainRussian}`
       const cyrillic = cyrillicOutput.value.trim();
       const phonetic = phoneticOutput.value.trim();
       const english = englishOutput.value.trim();
+      const nowIso = new Date().toISOString();
 
       if (currentId) {
         const idx = entries.findIndex((e) => e.id === currentId);
         if (idx !== -1) {
-          entries[idx] = { ...entries[idx], title, latin, cyrillic, phonetic, english, parsing: currentParsing, updatedAt: Date.now() };
+          entries[idx] = { ...entries[idx], title, latin, cyrillic, phonetic, english, parsing: currentParsing, updatedAt: nowIso };
         }
       } else {
         currentId = String(Date.now());
-        entries.unshift({ id: currentId, title, latin, cyrillic, phonetic, english, parsing: currentParsing, updatedAt: Date.now() });
+        entries.unshift({ id: currentId, title, latin, cyrillic, phonetic, english, parsing: currentParsing, updatedAt: nowIso });
       }
       persistEntries(entries);
       renderSavedDropdown();
+      syncWithCloud("sync", entries, null, true);
     });
 
     savedSelect.addEventListener("change", () => {
@@ -705,7 +802,8 @@ ${plainRussian}`
     deleteBtn.addEventListener("click", () => {
       clearTimeout(autoTranslateTimer);
       if (!currentId) return;
-      const entries = loadEntries().filter((e) => e.id !== currentId);
+      const deletedId = currentId;
+      const entries = loadEntries().filter((e) => e.id !== deletedId);
       persistEntries(entries);
       currentId = null;
       entryTitle.value = "";
@@ -715,6 +813,7 @@ ${plainRussian}`
       renderParsingTable([]);
       updateOutput();
       renderSavedDropdown();
+      syncWithCloud("delete", entries, deletedId, true);
     });
 
     clearBtn.addEventListener("click", () => {
@@ -755,8 +854,11 @@ ${plainRussian}`
       setTimeout(() => (copyParseBtn.textContent = orig), 1200);
     });
 
-    initApiKey();
+    initSettings();
     renderSavedDropdown();
+    if (localStorage.getItem(SYNC_URL_STORAGE) && localStorage.getItem(SYNC_TOKEN_STORAGE)) {
+      syncWithCloud("sync", loadEntries(), null, true);
+    }
   </script>
 </body>
 </html>
