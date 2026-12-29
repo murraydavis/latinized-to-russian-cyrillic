@@ -294,6 +294,8 @@
       return result;
     }
 
+    let autoTranslateTimer = null;
+
     function updateOutput() {
       cyrillicOutput.value = latinToCyrillic(latinInput.value);
     }
@@ -313,7 +315,6 @@
 
       translateBtn.disabled = true;
       translateBtn.textContent = "Translating...";
-      englishOutput.value = "";
 
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -392,10 +393,25 @@ ${russianText}`
       saveBtn.textContent = currentId ? "Update" : "Save";
     }
 
-    latinInput.addEventListener("input", updateOutput);
-    translateBtn.addEventListener("click", translateRussian);
+    latinInput.addEventListener("input", () => {
+      updateOutput();
+      clearTimeout(autoTranslateTimer);
+      if (!latinInput.value.trim()) {
+        englishOutput.value = "";
+        return;
+      }
+      autoTranslateTimer = setTimeout(() => {
+        translateRussian();
+      }, 700);
+    });
+
+    translateBtn.addEventListener("click", () => {
+      clearTimeout(autoTranslateTimer);
+      translateRussian();
+    });
 
     newBtn.addEventListener("click", () => {
+      clearTimeout(autoTranslateTimer);
       currentId = null;
       entryTitle.value = "";
       latinInput.value = "";
@@ -410,22 +426,24 @@ ${russianText}`
       if (!latin) return;
       const entries = loadEntries();
       const title = entryTitle.value.trim() || latin.slice(0, 28);
+      const cyrillic = cyrillicOutput.value.trim();
       const english = englishOutput.value.trim();
 
       if (currentId) {
         const idx = entries.findIndex((e) => e.id === currentId);
         if (idx !== -1) {
-          entries[idx] = { ...entries[idx], title, latin, english, updatedAt: Date.now() };
+          entries[idx] = { ...entries[idx], title, latin, cyrillic, english, updatedAt: Date.now() };
         }
       } else {
         currentId = String(Date.now());
-        entries.unshift({ id: currentId, title, latin, english, updatedAt: Date.now() });
+        entries.unshift({ id: currentId, title, latin, cyrillic, english, updatedAt: Date.now() });
       }
       persistEntries(entries);
       renderSavedDropdown();
     });
 
     savedSelect.addEventListener("change", () => {
+      clearTimeout(autoTranslateTimer);
       const id = savedSelect.value;
       if (!id) {
         currentId = null;
@@ -437,13 +455,14 @@ ${russianText}`
         currentId = entry.id;
         entryTitle.value = entry.title;
         latinInput.value = entry.latin;
+        cyrillicOutput.value = entry.cyrillic || latinToCyrillic(entry.latin);
         englishOutput.value = entry.english || "";
-        updateOutput();
         renderSavedDropdown();
       }
     });
 
     deleteBtn.addEventListener("click", () => {
+      clearTimeout(autoTranslateTimer);
       if (!currentId) return;
       const entries = loadEntries().filter((e) => e.id !== currentId);
       persistEntries(entries);
@@ -456,6 +475,7 @@ ${russianText}`
     });
 
     clearBtn.addEventListener("click", () => {
+      clearTimeout(autoTranslateTimer);
       latinInput.value = "";
       englishOutput.value = "";
       updateOutput();
