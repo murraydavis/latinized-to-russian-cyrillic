@@ -323,7 +323,7 @@
           body: JSON.stringify({
             contents: [{
               parts: [{
-                text: `Translate the complete Russian text below into natural English without truncating any part of the sentence or paragraph. If the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses. Return only the English translation:\n\n${russianText}`
+                text: `For the Russian text below, return exactly two blocks separated by a blank line, without conversational filler:\n1. The exact Russian Cyrillic text with Unicode combining acute accent marks (\u0301) placed on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never place an acute accent on ё).\n2. The natural English translation without truncating any part of the sentence or paragraph (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).\n\n${russianText}`
               }]
             }],
             generationConfig: {
