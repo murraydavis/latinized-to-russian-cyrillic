@@ -323,7 +323,23 @@
           body: JSON.stringify({
             contents: [{
               parts: [{
-                text: `For the Russian text below, return exactly two blocks separated by a blank line, without conversational filler:\n1. The exact Russian Cyrillic text with Unicode combining acute accent marks (\u0301) placed on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never place an acute accent on ё).\n2. The natural English translation without truncating any part of the sentence or paragraph (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).\n\n${russianText}`
+                text: `Follow this exact two-part output format with no extra commentary:
+
+Example input:
+Я читаю интересную книгу.
+
+Example output:
+Я чита́ю интере́сную кни́гу.
+
+I am reading an interesting book.
+
+Rules:
+1. First line: Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
+2. Blank line.
+3. Second block: Natural, complete English translation (if a single word/phrase, give primary meaning + 1-2 nuanced meanings in parentheses).
+
+Input:
+${russianText}`
               }]
             }],
             generationConfig: {
