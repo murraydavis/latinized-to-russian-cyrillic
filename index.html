@@ -172,13 +172,14 @@
       <span>English Translation (Gemini)</span>
       <button type="button" id="copyTransBtn">Copy</button>
     </div>
-    <textarea id="englishOutput" readonly placeholder="Click Translate above for English translation..."></textarea>
+    <textarea id="englishOutput" readonly placeholder="English translation appears here..."></textarea>
   </div>
 
   <script>
     const STORAGE_KEY = "latinized_to_russian_cyrillic_entries_v1";
     const API_KEY_STORAGE = "gemini_api_key_local_v1";
     let currentId = null;
+    let autoTranslateTimer = null;
 
     const apiBar = document.getElementById("apiBar");
     const toggleKeyBtn = document.getElementById("toggleKeyBtn");
@@ -294,15 +295,13 @@
       return result;
     }
 
-    let autoTranslateTimer = null;
-
     function updateOutput() {
       cyrillicOutput.value = latinToCyrillic(latinInput.value);
     }
 
     async function translateRussian() {
-      const russianText = cyrillicOutput.value.trim();
-      if (!russianText) return;
+      const plainRussian = latinToCyrillic(latinInput.value).trim();
+      if (!plainRussian) return;
 
       const apiKey = (apiKeyInput.value.trim() || localStorage.getItem(API_KEY_STORAGE) || "").trim();
       if (!apiKey) {
@@ -324,25 +323,18 @@
           body: JSON.stringify({
             contents: [{
               parts: [{
-                text: `Return two sections separated by the exact delimiter ===SPLIT=== and nothing else:
-1. Before ===SPLIT===: Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
-2. After ===SPLIT===: The natural, complete English translation (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).
-
-Example input:
-Я читаю интересную книгу.
-
-Example output:
-Я чита́ю интере́сную кни́гу.
-===SPLIT===
-I am reading an interesting book.
+                text: `Return valid JSON with two string keys: "stressed" and "english".
+- "stressed": Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
+- "english": Complete, natural English translation without truncating any part of the sentence or paragraph (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).
 
 Input:
-${russianText}`
+${plainRussian}`
               }]
             }],
             generationConfig: {
               maxOutputTokens: 1024,
-              temperature: 0.2
+              temperature: 0.2,
+              responseMimeType: "application/json"
             }
           })
         });
@@ -353,13 +345,11 @@ ${russianText}`
         }
 
         const raw = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-        if (raw.includes("===SPLIT===")) {
-          const [stressedCyrillic, englishTranslation] = raw.split("===SPLIT===");
-          cyrillicOutput.value = stressedCyrillic.trim();
-          englishOutput.value = englishTranslation.trim();
-        } else {
-          englishOutput.value = raw || "(No translation returned)";
+        const parsed = JSON.parse(raw);
+        if (parsed.stressed) {
+          cyrillicOutput.value = parsed.stressed.trim();
         }
+        englishOutput.value = (parsed.english || "").trim() || "(No translation returned)";
       } catch (err) {
         englishOutput.value = `Error: ${err.message}`;
       } finally {
@@ -458,6 +448,9 @@ ${russianText}`
         cyrillicOutput.value = entry.cyrillic || latinToCyrillic(entry.latin);
         englishOutput.value = entry.english || "";
         renderSavedDropdown();
+        if (!entry.cyrillic || !entry.english) {
+          translateRussian();
+        }
       }
     });
 
