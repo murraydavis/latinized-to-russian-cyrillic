@@ -108,7 +108,7 @@
     }
     textarea {
       width: 100%;
-      min-height: 130px;
+      min-height: 110px;
       font-size: 1.15rem;
       padding: 12px;
       border: 1px solid var(--border);
@@ -169,6 +169,14 @@
 
   <div class="field-group">
     <div class="field-header">
+      <span>English Phonetic Equivalent</span>
+      <button type="button" id="copyPhoneticBtn">Copy</button>
+    </div>
+    <textarea id="phoneticOutput" readonly placeholder="English phonetic pronunciation appears here..."></textarea>
+  </div>
+
+  <div class="field-group">
+    <div class="field-header">
       <span>English Translation (Gemini)</span>
       <button type="button" id="copyTransBtn">Copy</button>
     </div>
@@ -196,10 +204,12 @@
     const clearBtn = document.getElementById("clearBtn");
     const translateBtn = document.getElementById("translateBtn");
     const copyBtn = document.getElementById("copyBtn");
+    const copyPhoneticBtn = document.getElementById("copyPhoneticBtn");
     const copyTransBtn = document.getElementById("copyTransBtn");
 
     const latinInput = document.getElementById("latinInput");
     const cyrillicOutput = document.getElementById("cyrillicOutput");
+    const phoneticOutput = document.getElementById("phoneticOutput");
     const englishOutput = document.getElementById("englishOutput");
 
     function initApiKey() {
@@ -323,8 +333,9 @@
           body: JSON.stringify({
             contents: [{
               parts: [{
-                text: `Return valid JSON with two string keys: "stressed" and "english".
+                text: `Return valid JSON with three string keys: "stressed", "phonetic", and "english".
 - "stressed": Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
+- "phonetic": English phonetic pronunciation guide of the Russian text using " | " between words, hyphens between syllables, and ALL-CAPS for the stressed syllable of each multisyllabic word (for example: "se-GOD-nya | OOT-rom | ya | pil | KREP-kiy | KO-fe | ee | chee-TAL | KNEE-goo | na | ROOS-skom | ya-zy-KE"). Reflect standard Russian vowel reduction and pronunciation (e.g., сегодня -> se-GOD-nya).
 - "english": Complete, natural English translation without truncating any part of the sentence or paragraph (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).
 
 Input:
@@ -349,6 +360,7 @@ ${plainRussian}`
         if (parsed.stressed) {
           cyrillicOutput.value = parsed.stressed.trim();
         }
+        phoneticOutput.value = (parsed.phonetic || "").trim();
         englishOutput.value = (parsed.english || "").trim() || "(No translation returned)";
       } catch (err) {
         englishOutput.value = `Error: ${err.message}`;
@@ -387,6 +399,7 @@ ${plainRussian}`
       updateOutput();
       clearTimeout(autoTranslateTimer);
       if (!latinInput.value.trim()) {
+        phoneticOutput.value = "";
         englishOutput.value = "";
         return;
       }
@@ -405,6 +418,7 @@ ${plainRussian}`
       currentId = null;
       entryTitle.value = "";
       latinInput.value = "";
+      phoneticOutput.value = "";
       englishOutput.value = "";
       updateOutput();
       renderSavedDropdown();
@@ -417,16 +431,17 @@ ${plainRussian}`
       const entries = loadEntries();
       const title = entryTitle.value.trim() || latin.slice(0, 28);
       const cyrillic = cyrillicOutput.value.trim();
+      const phonetic = phoneticOutput.value.trim();
       const english = englishOutput.value.trim();
 
       if (currentId) {
         const idx = entries.findIndex((e) => e.id === currentId);
         if (idx !== -1) {
-          entries[idx] = { ...entries[idx], title, latin, cyrillic, english, updatedAt: Date.now() };
+          entries[idx] = { ...entries[idx], title, latin, cyrillic, phonetic, english, updatedAt: Date.now() };
         }
       } else {
         currentId = String(Date.now());
-        entries.unshift({ id: currentId, title, latin, cyrillic, english, updatedAt: Date.now() });
+        entries.unshift({ id: currentId, title, latin, cyrillic, phonetic, english, updatedAt: Date.now() });
       }
       persistEntries(entries);
       renderSavedDropdown();
@@ -446,9 +461,10 @@ ${plainRussian}`
         entryTitle.value = entry.title;
         latinInput.value = entry.latin;
         cyrillicOutput.value = entry.cyrillic || latinToCyrillic(entry.latin);
+        phoneticOutput.value = entry.phonetic || "";
         englishOutput.value = entry.english || "";
         renderSavedDropdown();
-        if (!entry.cyrillic || !entry.english) {
+        if (!entry.cyrillic || !entry.phonetic || !entry.english) {
           translateRussian();
         }
       }
@@ -462,6 +478,7 @@ ${plainRussian}`
       currentId = null;
       entryTitle.value = "";
       latinInput.value = "";
+      phoneticOutput.value = "";
       englishOutput.value = "";
       updateOutput();
       renderSavedDropdown();
@@ -470,6 +487,7 @@ ${plainRussian}`
     clearBtn.addEventListener("click", () => {
       clearTimeout(autoTranslateTimer);
       latinInput.value = "";
+      phoneticOutput.value = "";
       englishOutput.value = "";
       updateOutput();
       latinInput.focus();
@@ -484,6 +502,7 @@ ${plainRussian}`
     }
 
     copyBtn.addEventListener("click", () => copyText(cyrillicOutput, copyBtn));
+    copyPhoneticBtn.addEventListener("click", () => copyText(phoneticOutput, copyPhoneticBtn));
     copyTransBtn.addEventListener("click", () => copyText(englishOutput, copyTransBtn));
 
     initApiKey();
