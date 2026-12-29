@@ -323,20 +323,17 @@
           body: JSON.stringify({
             contents: [{
               parts: [{
-                text: `Follow this exact two-part output format with no extra commentary:
+                text: `Return two sections separated by the exact delimiter ===SPLIT=== and nothing else:
+1. Before ===SPLIT===: Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
+2. After ===SPLIT===: The natural, complete English translation (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).
 
 Example input:
 Я читаю интересную книгу.
 
 Example output:
 Я чита́ю интере́сную кни́гу.
-
+===SPLIT===
 I am reading an interesting book.
-
-Rules:
-1. First line: Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
-2. Blank line.
-3. Second block: Natural, complete English translation (if a single word/phrase, give primary meaning + 1-2 nuanced meanings in parentheses).
 
 Input:
 ${russianText}`
@@ -354,8 +351,14 @@ ${russianText}`
           throw new Error(data.error?.message || `HTTP ${response.status}`);
         }
 
-        const translated = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "(No translation returned)";
-        englishOutput.value = translated;
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+        if (raw.includes("===SPLIT===")) {
+          const [stressedCyrillic, englishTranslation] = raw.split("===SPLIT===");
+          cyrillicOutput.value = stressedCyrillic.trim();
+          englishOutput.value = englishTranslation.trim();
+        } else {
+          englishOutput.value = raw || "(No translation returned)";
+        }
       } catch (err) {
         englishOutput.value = `Error: ${err.message}`;
       } finally {
