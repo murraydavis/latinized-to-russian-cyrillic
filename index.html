@@ -323,9 +323,14 @@
           body: JSON.stringify({
             contents: [{
               parts: [{
-                text: `Translate the following Russian text into natural English. If it is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses. Return only the translation without conversational filler:\n\n${russianText}`
+                text: `Translate the complete Russian text below into natural English without truncating any part of the sentence or paragraph. If the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses. Return only the English translation:\n\n${russianText}`
               }]
-            }]
+            }],
+            generationConfig: {
+              maxOutputTokens: 1024,
+              temperature: 0.2,
+              thinkingConfig: { thinkingBudget: 0 }
+            }
           })
         });
 
