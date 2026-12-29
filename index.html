@@ -23,9 +23,15 @@
       padding: 0 16px;
       line-height: 1.45;
     }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
     h1 {
       font-size: 1.35rem;
-      margin: 0 0 14px 0;
+      margin: 0;
       font-weight: 600;
     }
     .toolbar, .api-bar {
@@ -40,6 +46,9 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 8px;
+    }
+    .api-bar.hidden {
+      display: none;
     }
     input[type="text"], input[type="password"], select {
       font-size: 0.95rem;
@@ -75,6 +84,11 @@
     }
     button.primary:hover:not(:disabled) {
       opacity: 0.92;
+    }
+    button.subtle {
+      font-size: 0.85rem;
+      padding: 5px 10px;
+      color: var(--muted);
     }
     .btn-row {
       display: flex;
@@ -113,9 +127,12 @@
   </style>
 </head>
 <body>
-  <h1>Latinized to Russian Cyrillic</h1>
+  <div class="header-row">
+    <h1>Latinized to Russian Cyrillic</h1>
+    <button type="button" class="subtle" id="toggleKeyBtn">API Key</button>
+  </div>
 
-  <div class="api-bar">
+  <div class="api-bar hidden" id="apiBar">
     <input type="password" id="apiKeyInput" placeholder="Gemini API Key (saved only on this device)" autocomplete="off" />
     <button type="button" id="saveKeyBtn">Save Key</button>
     <span class="key-status" id="keyStatus"></span>
@@ -163,6 +180,8 @@
     const API_KEY_STORAGE = "gemini_api_key_local_v1";
     let currentId = null;
 
+    const apiBar = document.getElementById("apiBar");
+    const toggleKeyBtn = document.getElementById("toggleKeyBtn");
     const apiKeyInput = document.getElementById("apiKeyInput");
     const saveKeyBtn = document.getElementById("saveKeyBtn");
     const keyStatus = document.getElementById("keyStatus");
@@ -185,17 +204,34 @@
     function initApiKey() {
       const savedKey = localStorage.getItem(API_KEY_STORAGE) || "";
       apiKeyInput.value = savedKey;
-      keyStatus.textContent = savedKey ? "Key saved locally" : "No key saved";
+      if (savedKey) {
+        keyStatus.textContent = "Key saved locally";
+        apiBar.classList.add("hidden");
+        toggleKeyBtn.textContent = "API Key ✓";
+      } else {
+        keyStatus.textContent = "No key saved";
+        apiBar.classList.remove("hidden");
+        toggleKeyBtn.textContent = "Hide Key";
+      }
     }
+
+    toggleKeyBtn.addEventListener("click", () => {
+      const isHidden = apiBar.classList.toggle("hidden");
+      const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
+      toggleKeyBtn.textContent = isHidden ? (hasKey ? "API Key ✓" : "API Key") : "Hide Key";
+    });
 
     saveKeyBtn.addEventListener("click", () => {
       const val = apiKeyInput.value.trim();
       if (val) {
         localStorage.setItem(API_KEY_STORAGE, val);
         keyStatus.textContent = "Key saved locally";
+        apiBar.classList.add("hidden");
+        toggleKeyBtn.textContent = "API Key ✓";
       } else {
         localStorage.removeItem(API_KEY_STORAGE);
         keyStatus.textContent = "Key cleared";
+        toggleKeyBtn.textContent = "Hide Key";
       }
     });
 
@@ -269,6 +305,8 @@
       const apiKey = (apiKeyInput.value.trim() || localStorage.getItem(API_KEY_STORAGE) || "").trim();
       if (!apiKey) {
         englishOutput.value = "Please enter and save your Gemini API key above first.";
+        apiBar.classList.remove("hidden");
+        toggleKeyBtn.textContent = "Hide Key";
         apiKeyInput.focus();
         return;
       }
