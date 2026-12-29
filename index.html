@@ -100,6 +100,7 @@
     }
     .btn-row {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
     }
     .field-group {
@@ -230,6 +231,7 @@
       <span id="convertedLabel">Russian Cyrillic</span>
       <div class="btn-row">
         <button type="button" class="primary" id="translateBtn">Translate &amp; Parse</button>
+        <button type="button" id="listenBtn">Listen</button>
         <button type="button" id="copyBtn">Copy</button>
       </div>
     </div>
@@ -267,9 +269,14 @@
     const API_KEY_STORAGE = "gemini_api_key_local_v1";
     const SYNC_URL_STORAGE = "language_sync_url_v1";
     const SYNC_TOKEN_STORAGE = "language_sync_token_v1";
+    const TTS_VOICE_NAME = "Charon";
+
     let currentId = null;
     let currentParsing = [];
     let autoTranslateTimer = null;
+    let activeAudio = null;
+    let activeAudioUrl = null;
+    const audioCache = new Map();
 
     const apiBar = document.getElementById("apiBar");
     const toggleKeyBtn = document.getElementById("toggleKeyBtn");
@@ -293,6 +300,7 @@
 
     const clearBtn = document.getElementById("clearBtn");
     const translateBtn = document.getElementById("translateBtn");
+    const listenBtn = document.getElementById("listenBtn");
     const copyBtn = document.getElementById("copyBtn");
     const copyPhoneticBtn = document.getElementById("copyPhoneticBtn");
     const copyTransBtn = document.getElementById("copyTransBtn");
@@ -516,6 +524,143 @@
       }
     }
 
+    function stopActiveAudio() {
+      if (activeAudio) {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+        activeAudio = null;
+      }
+      if (activeAudioUrl) {
+        URL.revokeObjectURL(activeAudioUrl);
+        activeAudioUrl = null;
+      }
+      listenBtn.textContent = "Listen";
+    }
+
+    function pcm16ToWavBlob(base64Pcm, sampleRate = 24000) {
+      const binary = atob(base64Pcm);
+      const pcmBytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        pcmBytes[i] = binary.charCodeAt(i);
+      }
+
+      const buffer = new ArrayBuffer(44 + pcmBytes.length);
+      const view = new DataView(buffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + pcmBytes.length, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, pcmBytes.length, true);
+
+      new Uint8Array(buffer, 44).set(pcmBytes);
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    function getRussianSpeechTarget() {
+      const raw = latinInput.value.trim();
+      if (!raw) return "";
+      if (isCyrillicInput(raw)) {
+        if (currentParsing.length) {
+          const stressedFromTable = currentParsing.map((p) => p.word).filter(Boolean).join(" ");
+          if (stressedFromTable) return stressedFromTable;
+        }
+        return raw;
+      }
+      return cyrillicOutput.value.trim() || latinToCyrillic(raw);
+    }
+
+    async function speakRussian() {
+      if (activeAudio) {
+        stopActiveAudio();
+        return;
+      }
+
+      const russianText = getRussianSpeechTarget();
+      if (!russianText) return;
+
+      const apiKey = (apiKeyInput.value.trim() || localStorage.getItem(API_KEY_STORAGE) || "").trim();
+      if (!apiKey) {
+        englishOutput.value = "Please enter and save your Gemini API key above first.";
+        apiBar.classList.remove("hidden");
+        updateHeaderButtons();
+        apiKeyInput.focus();
+        return;
+      }
+
+      const cacheKey = `${TTS_VOICE_NAME}:${russianText}`;
+      listenBtn.disabled = true;
+      listenBtn.textContent = "Loading...";
+
+      try {
+        let blob = audioCache.get(cacheKey);
+        if (!blob) {
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const data = await fetchGeminiWithRetry(endpoint, {
+            contents: [{
+              parts: [{ text: `Pronounce clearly in standard Russian: ${russianText}` }]
+            }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: TTS_VOICE_NAME }
+                }
+              }
+            }
+          }, 2, listenBtn);
+
+          const inlineData = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+          if (!inlineData?.data) {
+            throw new Error("No audio data returned.");
+          }
+
+          if (inlineData.mimeType?.includes("wav")) {
+            const bin = atob(inlineData.data);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            blob = new Blob([bytes], { type: "audio/wav" });
+          } else {
+            blob = pcm16ToWavBlob(inlineData.data, 24000);
+          }
+          audioCache.set(cacheKey, blob);
+        }
+
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        activeAudio = audio;
+        activeAudioUrl = url;
+        listenBtn.disabled = false;
+        listenBtn.textContent = "Stop";
+
+        audio.onended = () => {
+          if (activeAudio === audio) stopActiveAudio();
+        };
+        audio.onerror = () => {
+          if (activeAudio === audio) stopActiveAudio();
+        };
+
+        await audio.play();
+      } catch (err) {
+        stopActiveAudio();
+        englishOutput.value = `Audio error: ${err.message}`;
+      } finally {
+        listenBtn.disabled = false;
+        if (!activeAudio) listenBtn.textContent = "Listen";
+      }
+    }
+
     function escapeHtml(str) {
       return String(str || "")
         .replace(/&/g, "&amp;")
@@ -609,7 +754,7 @@
       `;
     }
 
-    async function fetchGeminiWithRetry(endpoint, payload, maxRetries = 2) {
+    async function fetchGeminiWithRetry(endpoint, payload, maxRetries = 2, statusBtn = translateBtn) {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         const response = await fetch(endpoint, {
           method: "POST",
@@ -624,7 +769,7 @@
         if (!isTransient || attempt === maxRetries) {
           throw new Error(msg);
         }
-        translateBtn.textContent = `Retrying (${attempt + 1})...`;
+        statusBtn.textContent = `Retrying (${attempt + 1})...`;
         await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
       }
     }
@@ -719,6 +864,7 @@ ${plainRussian}`
     }
 
     latinInput.addEventListener("input", () => {
+      stopActiveAudio();
       updateOutput();
       clearTimeout(autoTranslateTimer);
       if (!latinInput.value.trim()) {
@@ -737,8 +883,11 @@ ${plainRussian}`
       translateRussian();
     });
 
+    listenBtn.addEventListener("click", speakRussian);
+
     newBtn.addEventListener("click", () => {
       clearTimeout(autoTranslateTimer);
+      stopActiveAudio();
       currentId = null;
       entryTitle.value = "";
       latinInput.value = "";
@@ -776,6 +925,7 @@ ${plainRussian}`
 
     savedSelect.addEventListener("change", () => {
       clearTimeout(autoTranslateTimer);
+      stopActiveAudio();
       const id = savedSelect.value;
       if (!id) {
         currentId = null;
@@ -801,6 +951,7 @@ ${plainRussian}`
 
     deleteBtn.addEventListener("click", () => {
       clearTimeout(autoTranslateTimer);
+      stopActiveAudio();
       if (!currentId) return;
       const deletedId = currentId;
       const entries = loadEntries().filter((e) => e.id !== deletedId);
@@ -818,6 +969,7 @@ ${plainRussian}`
 
     clearBtn.addEventListener("click", () => {
       clearTimeout(autoTranslateTimer);
+      stopActiveAudio();
       latinInput.value = "";
       phoneticOutput.value = "";
       englishOutput.value = "";
