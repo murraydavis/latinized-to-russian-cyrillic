@@ -352,6 +352,26 @@
       }
     }
 
+    async function fetchGeminiWithRetry(endpoint, payload, maxRetries = 2) {
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (response.ok) return data;
+
+        const msg = data.error?.message || `HTTP ${response.status}`;
+        const isTransient = response.status === 429 || response.status === 503 || /busy|overloaded|unavailable/i.test(msg);
+        if (!isTransient || attempt === maxRetries) {
+          throw new Error(msg);
+        }
+        translateBtn.textContent = `Retrying (${attempt + 1})...`;
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
+    }
+
     async function translateRussian() {
       const raw = latinInput.value.trim();
       if (!raw) return;
@@ -373,33 +393,24 @@
 
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{
-                text: `Return valid JSON with three string keys: "stressed", "phonetic", and "english".
+        const data = await fetchGeminiWithRetry(endpoint, {
+          contents: [{
+            parts: [{
+              text: `Return valid JSON with three string keys: "stressed", "phonetic", and "english".
 - "stressed": Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё).
 - "phonetic": English phonetic pronunciation guide of the Russian text using " | " between words, hyphens between syllables, and ALL-CAPS for the stressed syllable of each multisyllabic word (for example: "se-GOD-nya | OOT-rom | ya | pil | KREP-kiy | KO-fe | ee | chee-TAL | KNEE-goo | na | ROOS-skom | ya-zy-KE"). Reflect standard Russian vowel reduction and pronunciation (e.g., сегодня -> se-GOD-nya).
 - "english": Complete, natural English translation without truncating any part of the sentence or paragraph (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).
 
 Input:
 ${plainRussian}`
-              }]
-            }],
-            generationConfig: {
-              maxOutputTokens: 1024,
-              temperature: 0.2,
-              responseMimeType: "application/json"
-            }
-          })
+            }]
+          }],
+          generationConfig: {
+            maxOutputTokens: 1024,
+            temperature: 0.2,
+            responseMimeType: "application/json"
+          }
         });
-
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error?.message || `HTTP ${response.status}`);
-        }
 
         const rawResp = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
         const parsed = JSON.parse(rawResp);
