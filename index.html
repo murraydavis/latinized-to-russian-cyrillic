@@ -28,22 +28,28 @@
       margin: 0 0 14px 0;
       font-weight: 600;
     }
-    .toolbar {
+    .toolbar, .api-bar {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
       margin-bottom: 14px;
     }
-    input[type="text"], select {
-      font-size: 1rem;
+    .api-bar {
+      padding: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    input[type="text"], input[type="password"], select {
+      font-size: 0.95rem;
       padding: 8px 10px;
       border: 1px solid var(--border);
       border-radius: 6px;
       background: #fff;
       color: var(--fg);
     }
-    input[type="text"] {
+    input[type="text"], input[type="password"] {
       flex: 1 1 200px;
     }
     button {
@@ -58,13 +64,21 @@
     button:hover {
       background: #f2f2f2;
     }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
     button.primary {
       background: var(--accent);
       color: #fff;
       border-color: var(--accent);
     }
-    button.primary:hover {
+    button.primary:hover:not(:disabled) {
       opacity: 0.92;
+    }
+    .btn-row {
+      display: flex;
+      gap: 6px;
     }
     .field-group {
       margin-bottom: 16px;
@@ -80,7 +94,7 @@
     }
     textarea {
       width: 100%;
-      min-height: 150px;
+      min-height: 130px;
       font-size: 1.15rem;
       padding: 12px;
       border: 1px solid var(--border);
@@ -92,15 +106,20 @@
     textarea[readonly] {
       background: var(--card);
     }
-    .status {
+    .key-status {
       font-size: 0.85rem;
       color: var(--muted);
-      margin-left: auto;
     }
   </style>
 </head>
 <body>
   <h1>Latinized to Russian Cyrillic</h1>
+
+  <div class="api-bar">
+    <input type="password" id="apiKeyInput" placeholder="Gemini API Key (saved only on this device)" autocomplete="off" />
+    <button type="button" id="saveKeyBtn">Save Key</button>
+    <span class="key-status" id="keyStatus"></span>
+  </div>
 
   <div class="toolbar">
     <input type="text" id="entryTitle" placeholder="Title (optional)" />
@@ -123,24 +142,62 @@
   <div class="field-group">
     <div class="field-header">
       <span>Russian Cyrillic</span>
-      <button type="button" id="copyBtn">Copy</button>
+      <div class="btn-row">
+        <button type="button" class="primary" id="translateBtn">Translate</button>
+        <button type="button" id="copyBtn">Copy</button>
+      </div>
     </div>
     <textarea id="cyrillicOutput" readonly placeholder="Cyrillic output appears here..."></textarea>
   </div>
 
+  <div class="field-group">
+    <div class="field-header">
+      <span>English Translation (Gemini)</span>
+      <button type="button" id="copyTransBtn">Copy</button>
+    </div>
+    <textarea id="englishOutput" readonly placeholder="Click Translate above for English translation..."></textarea>
+  </div>
+
   <script>
     const STORAGE_KEY = "latinized_to_russian_cyrillic_entries_v1";
+    const API_KEY_STORAGE = "gemini_api_key_local_v1";
     let currentId = null;
+
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const keyStatus = document.getElementById("keyStatus");
 
     const entryTitle = document.getElementById("entryTitle");
     const newBtn = document.getElementById("newBtn");
     const saveBtn = document.getElementById("saveBtn");
     const savedSelect = document.getElementById("savedSelect");
     const deleteBtn = document.getElementById("deleteBtn");
+
     const clearBtn = document.getElementById("clearBtn");
+    const translateBtn = document.getElementById("translateBtn");
     const copyBtn = document.getElementById("copyBtn");
+    const copyTransBtn = document.getElementById("copyTransBtn");
+
     const latinInput = document.getElementById("latinInput");
     const cyrillicOutput = document.getElementById("cyrillicOutput");
+    const englishOutput = document.getElementById("englishOutput");
+
+    function initApiKey() {
+      const savedKey = localStorage.getItem(API_KEY_STORAGE) || "";
+      apiKeyInput.value = savedKey;
+      keyStatus.textContent = savedKey ? "Key saved locally" : "No key saved";
+    }
+
+    saveKeyBtn.addEventListener("click", () => {
+      const val = apiKeyInput.value.trim();
+      if (val) {
+        localStorage.setItem(API_KEY_STORAGE, val);
+        keyStatus.textContent = "Key saved locally";
+      } else {
+        localStorage.removeItem(API_KEY_STORAGE);
+        keyStatus.textContent = "Key cleared";
+      }
+    });
 
     function matchCase(source, target) {
       if (source === source.toUpperCase() && source !== source.toLowerCase()) {
@@ -153,7 +210,6 @@
     }
 
     function latinToCyrillic(text) {
-      // Multi-character rules ordered longest-first
       const rules = [
         [/shch/gi, "щ"],
         [/sch/gi, "щ"],
@@ -181,7 +237,6 @@
         result = result.replace(pattern, (m) => matchCase(m, replacement));
       }
 
-      // Single-character mapping
       const singleMap = {
         a: "а", b: "б", v: "в", w: "в", g: "г", d: "д",
         e: "е", z: "з", i: "и", y: "ы", j: "й", k: "к",
@@ -190,7 +245,6 @@
         q: "к", x: "кс", "’": "ь", "ʺ": "ъ", "ʹ": "ь"
       };
 
-      // Word-initial 'e' after whitespace/punctuation -> 'э' (unless 'ye' was already handled)
       result = result.replace(/(^|[^а-яёА-ЯЁa-zA-Z])([eE])/g, (m, prefix, letter) => {
         return prefix + (letter === "E" ? "Э" : "э");
       });
@@ -206,6 +260,50 @@
 
     function updateOutput() {
       cyrillicOutput.value = latinToCyrillic(latinInput.value);
+    }
+
+    async function translateRussian() {
+      const russianText = cyrillicOutput.value.trim();
+      if (!russianText) return;
+
+      const apiKey = (apiKeyInput.value.trim() || localStorage.getItem(API_KEY_STORAGE) || "").trim();
+      if (!apiKey) {
+        englishOutput.value = "Please enter and save your Gemini API key above first.";
+        apiKeyInput.focus();
+        return;
+      }
+
+      translateBtn.disabled = true;
+      translateBtn.textContent = "Translating...";
+      englishOutput.value = "";
+
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [{
+                text: `Translate the following Russian text into natural English. If it is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses. Return only the translation without conversational filler:\n\n${russianText}`
+              }]
+            }]
+          })
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error?.message || `HTTP ${response.status}`);
+        }
+
+        const translated = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "(No translation returned)";
+        englishOutput.value = translated;
+      } catch (err) {
+        englishOutput.value = `Error: ${err.message}`;
+      } finally {
+        translateBtn.disabled = false;
+        translateBtn.textContent = "Translate";
+      }
     }
 
     function loadEntries() {
@@ -234,11 +332,13 @@
     }
 
     latinInput.addEventListener("input", updateOutput);
+    translateBtn.addEventListener("click", translateRussian);
 
     newBtn.addEventListener("click", () => {
       currentId = null;
       entryTitle.value = "";
       latinInput.value = "";
+      englishOutput.value = "";
       updateOutput();
       renderSavedDropdown();
       latinInput.focus();
@@ -249,15 +349,16 @@
       if (!latin) return;
       const entries = loadEntries();
       const title = entryTitle.value.trim() || latin.slice(0, 28);
+      const english = englishOutput.value.trim();
 
       if (currentId) {
         const idx = entries.findIndex((e) => e.id === currentId);
         if (idx !== -1) {
-          entries[idx] = { ...entries[idx], title, latin, updatedAt: Date.now() };
+          entries[idx] = { ...entries[idx], title, latin, english, updatedAt: Date.now() };
         }
       } else {
         currentId = String(Date.now());
-        entries.unshift({ id: currentId, title, latin, updatedAt: Date.now() });
+        entries.unshift({ id: currentId, title, latin, english, updatedAt: Date.now() });
       }
       persistEntries(entries);
       renderSavedDropdown();
@@ -275,6 +376,7 @@
         currentId = entry.id;
         entryTitle.value = entry.title;
         latinInput.value = entry.latin;
+        englishOutput.value = entry.english || "";
         updateOutput();
         renderSavedDropdown();
       }
@@ -287,24 +389,30 @@
       currentId = null;
       entryTitle.value = "";
       latinInput.value = "";
+      englishOutput.value = "";
       updateOutput();
       renderSavedDropdown();
     });
 
     clearBtn.addEventListener("click", () => {
       latinInput.value = "";
+      englishOutput.value = "";
       updateOutput();
       latinInput.focus();
     });
 
-    copyBtn.addEventListener("click", async () => {
-      if (!cyrillicOutput.value) return;
-      await navigator.clipboard.writeText(cyrillicOutput.value);
-      const orig = copyBtn.textContent;
-      copyBtn.textContent = "Copied";
-      setTimeout(() => (copyBtn.textContent = orig), 1200);
-    });
+    async function copyText(textarea, btn) {
+      if (!textarea.value) return;
+      await navigator.clipboard.writeText(textarea.value);
+      const orig = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(() => (btn.textContent = orig), 1200);
+    }
 
+    copyBtn.addEventListener("click", () => copyText(cyrillicOutput, copyBtn));
+    copyTransBtn.addEventListener("click", () => copyText(englishOutput, copyTransBtn));
+
+    initApiKey();
     renderSavedDropdown();
   </script>
 </body>
