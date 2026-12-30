@@ -69,6 +69,16 @@
     input[type="text"], input[type="password"] {
       flex: 1 1 200px;
     }
+    .source-input {
+      width: 100%;
+      font-size: 0.98rem;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--fg);
+      font-family: inherit;
+    }
     button {
       font-size: 0.95rem;
       padding: 8px 13px;
@@ -264,6 +274,14 @@
     </div>
   </div>
 
+  <div class="field-group">
+    <div class="field-header">
+      <label for="sourceOutput">Source</label>
+      <button type="button" id="copySourceBtn">Copy</button>
+    </div>
+    <input type="text" id="sourceOutput" class="source-input" placeholder="Unknown/Common/Unattributed" />
+  </div>
+
   <script>
     const STORAGE_KEY = "latinized_to_russian_cyrillic_entries_v1";
     const API_KEY_STORAGE = "gemini_api_key_local_v1";
@@ -305,12 +323,14 @@
     const copyPhoneticBtn = document.getElementById("copyPhoneticBtn");
     const copyTransBtn = document.getElementById("copyTransBtn");
     const copyParseBtn = document.getElementById("copyParseBtn");
+    const copySourceBtn = document.getElementById("copySourceBtn");
 
     const latinInput = document.getElementById("latinInput");
     const cyrillicOutput = document.getElementById("cyrillicOutput");
     const phoneticOutput = document.getElementById("phoneticOutput");
     const englishOutput = document.getElementById("englishOutput");
     const parseContainer = document.getElementById("parseContainer");
+    const sourceOutput = document.getElementById("sourceOutput");
 
     function updateHeaderButtons() {
       const hasKey = Boolean(localStorage.getItem(API_KEY_STORAGE));
@@ -800,7 +820,7 @@
         const data = await fetchGeminiWithRetry(endpoint, {
           contents: [{
             parts: [{
-              text: `Return valid RFC-8259 JSON (never escape single quotes with backslashes) containing four keys: "stressed", "phonetic", "english", and "parsing".
+              text: `Return valid RFC-8259 JSON (never escape single quotes with backslashes) containing five keys: "stressed", "phonetic", "english", "parsing", and "source".
 - "stressed": Repeat the exact Russian Cyrillic input with Unicode combining acute accents (\\u0301) on the stressed vowel of every multisyllabic word (leave monosyllabic words and unstressed prepositions unmarked, and never put an accent on ё). Preserve sentence breaks.
 - "phonetic": English phonetic pronunciation guide of the Russian text using " | " between words, hyphens between syllables, and ALL-CAPS for the stressed syllable of each multisyllabic word (for example: "se-GOD-nya | OOT-rom | ya | pil | KREP-kiy | KO-fe | ee | chee-TAL | KNEE-goo | na | ROOS-skom | ya-zy-KE"). Reflect standard Russian vowel reduction and pronunciation.
 - "english": Complete, natural English translation without truncating any part of the sentence or paragraph (if the input is a single word or short phrase, give the primary translation followed by 1–2 common nuanced meanings in parentheses).
@@ -810,6 +830,7 @@
   * "phonetic": English phonetic pronunciation of that word with ALL-CAPS stressed syllable (e.g., "chee-TAL", "KNEE-goo").
   * "lemma": Dictionary headword with stress mark, part of speech, and Russian morphological class (for nouns: gender + 1st/2nd/3rd declension, e.g., "кни́га — Noun (Fem., 1st Decl.)"; for verbs: aspect + 1st/2nd conjugation class, e.g., "чита́ть — Verb (Impf., 1st Conj.)"; for adjectives/pronouns/prepositions: class and governed case if applicable).
   * "analysis": Full morphological parsing (case, number, gender; or tense, aspect, gender/number/person, mood) followed by 2–3 distinct English meanings.` : `An empty array [] because the input exceeds 35 words.`}
+- "source": Identify the Russian author, work, and chapter/section or line citation if the passage comes from a known literary or historical text (e.g., "Leo Tolstoy, Anna Karenina, Part 1, Ch. 1" or "Alexander Pushkin, Eugene Onegin, Ch. 1"). If the input is a general exercise sentence, an invented phrase, or cannot be confidently identified, output the exact string: "Unknown/Common/Unattributed".
 
 Input:
 ${plainRussian}`
@@ -830,6 +851,7 @@ ${plainRussian}`
         phoneticOutput.value = (parsed.phonetic || "").trim();
         englishOutput.value = (parsed.english || "").trim() || "(No translation returned)";
         renderParsingTable(parsed.parsing || []);
+        sourceOutput.value = (parsed.source || "").trim() || "Unknown/Common/Unattributed";
       } catch (err) {
         englishOutput.value = `Error: ${err.message}`;
       } finally {
@@ -870,6 +892,7 @@ ${plainRussian}`
       if (!latinInput.value.trim()) {
         phoneticOutput.value = "";
         englishOutput.value = "";
+        sourceOutput.value = "";
         renderParsingTable([]);
         return;
       }
@@ -893,6 +916,7 @@ ${plainRussian}`
       latinInput.value = "";
       phoneticOutput.value = "";
       englishOutput.value = "";
+      sourceOutput.value = "";
       renderParsingTable([]);
       updateOutput();
       renderSavedDropdown();
@@ -907,16 +931,17 @@ ${plainRussian}`
       const cyrillic = cyrillicOutput.value.trim();
       const phonetic = phoneticOutput.value.trim();
       const english = englishOutput.value.trim();
+      const source = sourceOutput.value.trim() || "Unknown/Common/Unattributed";
       const nowIso = new Date().toISOString();
 
       if (currentId) {
         const idx = entries.findIndex((e) => e.id === currentId);
         if (idx !== -1) {
-          entries[idx] = { ...entries[idx], title, latin, cyrillic, phonetic, english, parsing: currentParsing, updatedAt: nowIso };
+          entries[idx] = { ...entries[idx], title, latin, cyrillic, phonetic, english, parsing: currentParsing, source, updatedAt: nowIso };
         }
       } else {
         currentId = String(Date.now());
-        entries.unshift({ id: currentId, title, latin, cyrillic, phonetic, english, parsing: currentParsing, updatedAt: nowIso });
+        entries.unshift({ id: currentId, title, latin, cyrillic, phonetic, english, parsing: currentParsing, source, updatedAt: nowIso });
       }
       persistEntries(entries);
       renderSavedDropdown();
@@ -941,6 +966,7 @@ ${plainRussian}`
         if (entry.cyrillic) cyrillicOutput.value = entry.cyrillic;
         phoneticOutput.value = entry.phonetic || "";
         englishOutput.value = entry.english || "";
+        sourceOutput.value = entry.source || "Unknown/Common/Unattributed";
         renderParsingTable(entry.parsing || []);
         renderSavedDropdown();
         if (!entry.cyrillic || !entry.phonetic || !entry.english || !entry.parsing?.length) {
@@ -961,6 +987,7 @@ ${plainRussian}`
       latinInput.value = "";
       phoneticOutput.value = "";
       englishOutput.value = "";
+      sourceOutput.value = "";
       renderParsingTable([]);
       updateOutput();
       renderSavedDropdown();
@@ -973,14 +1000,15 @@ ${plainRussian}`
       latinInput.value = "";
       phoneticOutput.value = "";
       englishOutput.value = "";
+      sourceOutput.value = "";
       renderParsingTable([]);
       updateOutput();
       latinInput.focus();
     });
 
-    async function copyText(textarea, btn) {
-      if (!textarea.value) return;
-      await navigator.clipboard.writeText(textarea.value);
+    async function copyText(inputEl, btn) {
+      if (!inputEl.value) return;
+      await navigator.clipboard.writeText(inputEl.value);
       const orig = btn.textContent;
       btn.textContent = "Copied";
       setTimeout(() => (btn.textContent = orig), 1200);
@@ -989,6 +1017,7 @@ ${plainRussian}`
     copyBtn.addEventListener("click", () => copyText(cyrillicOutput, copyBtn));
     copyPhoneticBtn.addEventListener("click", () => copyText(phoneticOutput, copyPhoneticBtn));
     copyTransBtn.addEventListener("click", () => copyText(englishOutput, copyTransBtn));
+    copySourceBtn.addEventListener("click", () => copyText(sourceOutput, copySourceBtn));
 
     copyParseBtn.addEventListener("click", async () => {
       if (!currentParsing.length) return;
