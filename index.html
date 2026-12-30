@@ -830,7 +830,11 @@
   * "phonetic": English phonetic pronunciation of that word with ALL-CAPS stressed syllable (e.g., "chee-TAL", "KNEE-goo").
   * "lemma": Dictionary headword with stress mark, part of speech, and Russian morphological class (for nouns: gender + 1st/2nd/3rd declension, e.g., "кни́га — Noun (Fem., 1st Decl.)"; for verbs: aspect + 1st/2nd conjugation class, e.g., "чита́ть — Verb (Impf., 1st Conj.)"; for adjectives/pronouns/prepositions: class and governed case if applicable).
   * "analysis": Full morphological parsing (case, number, gender; or tense, aspect, gender/number/person, mood) followed by 2–3 distinct English meanings.` : `An empty array [] because the input exceeds 35 words.`}
-- "source": Identify the Russian author, work, and chapter/section or line citation if the passage comes from a known literary or historical text (e.g., "Leo Tolstoy, Anna Karenina, Part 1, Ch. 1" or "Alexander Pushkin, Eugene Onegin, Ch. 1"). If the input is a general exercise sentence, an invented phrase, or cannot be confidently identified, output the exact string: "Unknown/Common/Unattributed".
+- "source": Identify the origin using standard literary, historical, or folklore citations, and whenever you use scholarly abbreviations or edition sigla (such as ПСС, PSS, ч., гл., стих., Даль), include a brief plain-English explanation in parentheses:
+  1. Literary works: Author, title, and part/chapter/stanza or line citation (e.g., "Leo Tolstoy, Anna Karenina, Part 1, Ch. 1" or "Alexander Pushkin, Eugene Onegin, Ch. 1, Stanza 1").
+  2. Collected works / critical editions: Unpack abbreviations in parentheses (e.g., "Anton Chekhov, PSS Vol. 10 (Polnoye Sobraniye Sochineniy / Complete Collected Works)").
+  3. Russian proverbs, idioms, and folklore: Standard collection or attribution (e.g., "Vladimir Dahl, Proverbs of the Russian People").
+  4. If the input is a textbook exercise, an everyday conversational sentence, or cannot be confidently identified, output the exact string: "Unknown/Common/Unattributed".
 
 Input:
 ${plainRussian}`
